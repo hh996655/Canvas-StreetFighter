@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Canvas 街机格斗游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            text-align: center;
+            position: relative;
+        }
+
+        #gameCanvas {
+            border: 4px solid #ffd700;
+            border-radius: 8px;
+            box-shadow: 0 0 30px rgba(255, 215, 0, 0.5);
+            background: #87ceeb;
+            display: block;
+        }
+
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            color: white;
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+            pointer-events: none;
+        }
+
+        #startScreen, #gameOverScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            font-size: 24px;
+            z-index: 10;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        #startScreen:hover, #gameOverScreen:hover {
+            background: rgba(0, 0, 0, 0.9);
+        }
+
+        #startScreen h1, #gameOverScreen h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            color: #ffd700;
+            text-shadow: 3px 3px 6px rgba(0, 0, 0, 0.8);
+        }
+
+        #startScreen p, #gameOverScreen p {
+            font-size: 18px;
+            margin-top: 10px;
+            color: #cccccc;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .controls {
+            margin-top: 20px;
+            font-size: 16px;
+            color: #999999;
+            text-align: left;
+        }
+
+        .controls h3 {
+            margin-bottom: 10px;
+            color: #ffd700;
+        }
+
+        .controls p {
+            margin: 5px 0;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="450"></canvas>
+
+        <div id="ui">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                <div>
+                    <div style="display: flex; align-items: center;">
+                        <span>玩家 HP: </span>
+                        <div id="playerHealthBar" style="width: 200px; height: 20px; background: #333; border: 2px solid #fff; margin-left: 10px; position: relative;">
+                            <div id="playerHealthFill" style="height: 100%; background: linear-gradient(90deg, #00ff00, #00cc00); width: 100%; transition: width 0.3s;"></div>
+                        </div>
+                    </div>
+                    <div style="margin-top: 10px;">
+                        <span>超级槽: </span>
+                        <div id="superBar" style="width: 200px; height: 15px; background: #333; border: 2px solid #fff; margin-left: 10px; display: inline-block; position: relative;">
+                            <div id="superBarFill" style="height: 100%; background: linear-gradient(90deg, #ffd700, #ff8c00); width: 0%; transition: width 0.3s;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="timer">60</div>
+
+                <div>
+                    <div style="display: flex; align-items: center;">
+                        <span>AI HP: </span>
+                        <div id="aiHealthBar" style="width: 200px; height: 20px; background: #333; border: 2px solid #fff; margin-left: 10px; position: relative;">
+                            <div id="aiHealthFill" style="height: 100%; background: linear-gradient(90deg, #00ff00, #00cc00); width: 100%; transition: width 0.3s;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="startScreen">
+            <h1>街机格斗游戏</h1>
+            <p>点击开始游戏</p>
+            <div class="controls">
+                <h3>操作说明:</h3>
+                <p>WASD - 移动/跳跃/蹲伏</p>
+                <p>J - 轻拳</p>
+                <p>K - 重拳</p>
+                <p>L - 踢腿</p>
+                <p>空格 - 超级大招 (满槽时)</p>
+            </div>
+        </div>
+
+        <div id="gameOverScreen" class="hidden">
+            <h1 id="gameOverText">K.O.!</h1>
+            <p id="winnerText">玩家获胜!</p>
+            <p>点击重新开始</p>
+        </div>
+    </div>
+
+    <script>
+        // 游戏状态
+        const GameState = {
+            START: 0,
+            PLAYING: 1,
+            GAME_OVER: 2
+        };
+
+        // 角色状态
+        const CharacterState = {
+            IDLE: 0,
+            WALK: 1,
+            JUMP: 2,
+            CROUCH: 3,
+            LIGHT_PUNCH: 4,
+            HEAVY_PUNCH: 5,
+            KICK: 6,
+            BLOCK: 7,
+            HURT: 8,
+            SUPER: 9
+        };
+
+        // 游戏配置
+        const CONFIG = {
+            canvas: {
+                width: 800,
+                height: 450
+            },
+            player: {
+                width: 40,
+                height: 60,
+                speed: 4,
+                jumpPower: 12,
+                gravity: 0.6
+            },
+            ai: {
+                width: 40,
+                height: 60,
+                speed: 3,
+                jumpPower: 11,
+                gravity: 0.6,
+                reactionTime: 30
+            }
+        };
+
+        // 游戏对象
+        class Game {
+            constructor() {
+                this.canvas = document.getElementById('gameCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.canvas.width = CONFIG.canvas.width;
+                this.canvas.height = CONFIG.canvas.height;
+
+                this.gameState = GameState.START;
+                this.timer = 60;
+                this.timerCounter = 0;
+
+                this.player = new Character(100, CONFIG.canvas.height - 120, CONFIG.player.width, CONFIG.player.height, 'blue', true);
+                this.ai = new Character(CONFIG.canvas.width - 140, CONFIG.canvas.height - 120, CONFIG.ai.width, CONFIG.ai.height, 'red', false);
+
+                this.input = new InputHandler();
+                this.collision = new CollisionHandler();
+                this.particles = [];
+
+                this.init();
+            }
+
+            init() {
+                // 为开始屏幕添加点击事件
+                const startScreen = document.getElementById('startScreen');
+                if (startScreen) {
+                    startScreen.addEventListener('click', () => {
+                        if (this.gameState === GameState.START) {
+                            this.start();
+                        }
+                    });
+                }
+
+                // 为游戏结束屏幕添加点击事件
+                const gameOverScreen = document.getElementById('gameOverScreen');
+                if (gameOverScreen) {
+                    gameOverScreen.addEventListener('click', () => {
+                        if (this.gameState === GameState.GAME_OVER) {
+                            this.restart();
+                        }
+                    });
+                }
+
+                this.gameLoop();
+            }
+
+            start() {
+                document.getElementById('startScreen').classList.add('hidden');
+                this.gameState = GameState.PLAYING;
+                this.timer = 60;
+                this.timerCounter = 0;
+                this.player.reset();
+                this.ai.reset();
+            }
+
+            restart() {
+                document.getElementById('gameOverScreen').classList.add('hidden');
+                this.start();
+            }
+
+            gameOver(winner) {
+                this.gameState = GameState.GAME_OVER;
+                const gameOverScreen = document.getElementById('gameOverScreen');
+                const gameOverText = document.getElementById('gameOverText');
+                const winnerText = document.getElementById('winnerText');
+
+                gameOverText.textContent = 'K.O.!';
+                winnerText.textContent = winner === 'player' ? '玩家获胜!' : 'AI 获胜!';
+                gameOverScreen.classList.remove('hidden');
+            }
+
+            update() {
+                if (this.gameState !== GameState.PLAYING) return;
+
+                // 更新计时器
+                this.timerCounter++;
+                if (this.timerCounter >= 60) {
+                    this.timerCounter = 0;
+                    this.timer--;
+                    if (this.timer <= 0) {
+                        this.timer = 0;
+                        // 时间到，血量多的获胜
+                        const winner = this.player.health > this.ai.health ? 'player' : 'ai';
+                        this.gameOver(winner);
+                    }
+                }
+
+                // 更新玩家
+                this.player.update(this.input, this.ai, this);
+
+                // 更新 AI
+                this.ai.updateAI(this.player, this);
+
+                // 更新粒子效果
+                this.particles.forEach((particle, index) => {
+                    particle.update();
+                    if (particle.life <= 0) {
+                        this.particles.splice(index, 1);
+                    }
+                });
+
+                // 检查胜利条件
+                if (this.player.health <= 0) {
+                    this.gameOver('ai');
+                } else if (this.ai.health <= 0) {
+                    this.gameOver('player');
+                }
+            }
+
+            render() {
+                // 清空画布
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+
+                // 绘制背景
+                this.renderBackground();
+
+                // 绘制地面
+                this.renderGround();
+
+                // 绘制粒子效果
+                this.particles.forEach(particle => particle.render(this.ctx));
+
+                // 绘制角色
+                this.player.render(this.ctx);
+                this.ai.render(this.ctx);
+
+                // 更新 UI
+                this.updateUI();
+            }
+
+            renderBackground() {
+                // 渐变天空
+                const gradient = this.ctx.createLinearGradient(0, 0, 0, this.canvas.height * 0.6);
+                gradient.addColorStop(0, '#87ceeb');
+                gradient.addColorStop(1, '#b0e0e6');
+                this.ctx.fillStyle = gradient;
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height * 0.6);
+            }
+
+            renderGround() {
+                // 地面
+                const groundGradient = this.ctx.createLinearGradient(0, this.canvas.height * 0.6, 0, this.canvas.height);
+                groundGradient.addColorStop(0, '#8b7355');
+                groundGradient.addColorStop(1, '#654321');
+                this.ctx.fillStyle = groundGradient;
+                this.ctx.fillRect(0, this.canvas.height * 0.6, this.canvas.width, this.canvas.height * 0.4);
+
+                // 地面纹理
+                this.ctx.fillStyle = 'rgba(101, 67, 33, 0.3)';
+                for (let i = 0; i < this.canvas.width; i += 20) {
+                    for (let j = this.canvas.height * 0.6; j < this.canvas.height; j += 20) {
+                        this.ctx.fillRect(i, j, 10, 10);
+                    }
+                }
+            }
+
+            updateUI() {
+                document.getElementById('timer').textContent = this.timer;
+
+                // 更新血量条
+                const playerHealthPercent = Math.max(0, (this.player.health / 100) * 100);
+                document.getElementById('playerHealthFill').style.width = playerHealthPercent + '%';
+
+                const aiHealthPercent = Math.max(0, (this.ai.health / 100) * 100);
+                document.getElementById('aiHealthFill').style.width = aiHealthPercent + '%';
+
+                // 更新超级槽
+                const superPercent = Math.min(100, (this.player.superMeter / 100) * 100);
+                document.getElementById('superBarFill').style.width = superPercent + '%';
+            }
+
+            gameLoop() {
+                this.update();
+                this.render();
+                requestAnimationFrame(() => this.gameLoop());
+            }
+        }
+
+        // 角色类
+        class Character {
+            constructor(x, y, width, height, color, isPlayer) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.color = color;
+                this.isPlayer = isPlayer;
+                this.facing = isPlayer ? 1 : -1; // 1 = 右, -1 = 左
+
+                this.vx = 0;
+                this.vy = 0;
+                this.onGround = false;
+
+                this.health = 100;
+                this.superMeter = 0;
+
+                this.state = CharacterState.IDLE;
+                this.stateTimer = 0;
+                this.attackBox = null;
+                this.hurtBox = null;
+                this.isInvulnerable = false;
+                this.invulnerabilityTimer = 0;
+                this.flashTimer = 0;
+
+                // 输入历史和连击系统
+                this.inputHistory = [];
+                this.inputHistoryTimer = 0;
+
+                // AI 相关
+                this.aiTimer = 0;
+                this.aiAction = null;
+            }
+
+            reset() {
+                this.x = this.isPlayer ? 100 : CONFIG.canvas.width - 140;
+                this.y = CONFIG.canvas.height - 120;
+                this.vx = 0;
+                this.vy = 0;
+                this.onGround = false;
+                this.health = 100;
+                this.superMeter = 0;
+                this.state = CharacterState.IDLE;
+                this.stateTimer = 0;
+                this.attackBox = null;
+                this.hurtBox = null;
+                this.isInvulnerable = false;
+                this.invulnerabilityTimer = 0;
+                this.flashTimer = 0;
+                this.facing = this.isPlayer ? 1 : -1;
+                this.aiTimer = 0;
+                this.aiAction = null;
+                this.inputHistory = [];
+                this.inputHistoryTimer = 0;
+            }
+
+            // 添加到输入历史
+            addToInputHistory(input) {
+                this.inputHistory.push(input);
+                this.inputHistoryTimer = 0;
+                // 保持输入历史长度
+                if (this.inputHistory.length > 5) {
+                    this.inputHistory.shift();
+                }
+            }
+
+            // 更新输入历史计时器
+            updateInputHistory() {
+                this.inputHistoryTimer++;
+                // 如果30帧内没有输入，清空历史
+                if (this.inputHistoryTimer > 30) {
+                    this.inputHistory = [];
+                }
+            }
+
+            // 检查连击
+            checkCombos(input, opponent, game) {
+                this.updateInputHistory();
+                const inputString = this.inputHistory.join('');
+
+                // 连击组合
+                if (inputString.endsWith('JJ')) { // 轻拳连击
+                    this.state = CharacterState.LIGHT_PUNCH;
+                    this.stateTimer = 0;
+                    this.vx = 0;
+                    this.inputHistory = [];
+                } else if (inputString.endsWith('JK')) { // 轻拳接重拳
+                    this.state = CharacterState.HEAVY_PUNCH;
+                    this.stateTimer = 0;
+                    this.vx = 0;
+                    this.inputHistory = [];
+                } else if (inputString.endsWith('JL')) { // 轻拳接踢腿
+                    this.state = CharacterState.KICK;
+                    this.stateTimer = 0;
+                    this.vx = 0;
+                    this.inputHistory = [];
+                } else if (inputString.endsWith('KK')) { // 重拳连击
+                    this.state = CharacterState.HEAVY_PUNCH;
+                    this.stateTimer = 0;
+                    this.vx = 0;
+                    this.inputHistory = [];
+                }
+            }
+
+            update(input, opponent, game) {
+                if (this.state === CharacterState.HURT) {
+                    this.updateHurtState(input, opponent, game);
+                    return;
+                }
+
+                if (this.isPlayer) {
+                    this.updatePlayer(input, opponent, game);
+                } else {
+                    // AI 更新在 Game.update 中处理
+                }
+
+                this.updatePhysics(game);
+                this.updateHitboxes();
+                this.updateInvulnerability();
+            }
+
+            updatePlayer(input, opponent, game) {
+                // 检查连击
+                this.checkCombos(input, opponent, game);
+
+                // 状态转换
+                if (input.isKeyDown('KeyS')) {
+                    if (this.state !== CharacterState.CROUCH) {
+                        this.state = CharacterState.CROUCH;
+                        this.stateTimer = 0;
+                    }
+                } else if (input.isKeyDown('Space') && this.superMeter >= 100) {
+                    this.state = CharacterState.SUPER;
+                    this.stateTimer = 0;
+                    this.superMeter = 0;
+                    this.vx = 0;
+                } else if (input.isKeyPressed('KeyJ')) {
+                    this.state = CharacterState.LIGHT_PUNCH;
+                    this.stateTimer = 0;
+                    this.vx = 0;
+                    // 添加到输入历史
+                    this.addToInputHistory('J');
+                } else if (input.isKeyPressed('KeyK')) {
+                    this.state = CharacterState.HEAVY_PUNCH;
+                    this.stateTimer = 0;
+                    this.vx = 0;
+                    // 添加到输入历史
+                    this.addToInputHistory('K');
+                } else if (input.isKeyPressed('KeyL')) {
+                    this.state = CharacterState.KICK;
+                    this.stateTimer = 0;
+                    this.vx = 0;
+                    // 添加到输入历史
+                    this.addToInputHistory('L');
+                } else if (input.isKeyDown('KeyA') || input.isKeyDown('KeyD')) {
+                    this.state = CharacterState.WALK;
+                } else {
+                    this.state = CharacterState.IDLE;
+                }
+
+                // 状态更新
+                switch (this.state) {
+                    case CharacterState.IDLE:
+                        this.updateIdleState(input);
+                        break;
+                    case CharacterState.WALK:
+                        this.updateWalkState(input);
+                        break;
+                    case CharacterState.JUMP:
+                        this.updateJumpState(input);
+                        break;
+                    case CharacterState.CROUCH:
+                        this.updateCrouchState(input);
+                        break;
+                    case CharacterState.LIGHT_PUNCH:
+                        this.updateLightPunchState(input, opponent, game);
+                        break;
+                    case CharacterState.HEAVY_PUNCH:
+                        this.updateHeavyPunchState(input, opponent, game);
+                        break;
+                    case CharacterState.KICK:
+                        this.updateKickState(input, opponent, game);
+                        break;
+                    case CharacterState.SUPER:
+                        this.updateSuperState(input, opponent, game);
+                        break;
+                }
+
+                // 跳跃处理
+                if (input.isKeyPressed('KeyW') && this.onGround && this.state !== CharacterState.CROUCH) {
+                    this.state = CharacterState.JUMP;
+                    this.stateTimer = 0;
+                    this.vy = -CONFIG.player.jumpPower;
+                    this.onGround = false;
+                }
+            }
+
+            updateAI(player, game) {
+                if (this.state === CharacterState.HURT) {
+                    this.updateHurtState(null, player, game);
+                    return;
+                }
+
+                this.aiTimer++;
+
+                // AI 决策
+                if (this.aiTimer >= CONFIG.ai.reactionTime || this.aiAction === null) {
+                    this.aiTimer = 0;
+                    this.aiAction = this.decideAction(player);
+                }
+
+                // 执行 AI 动作
+                switch (this.aiAction) {
+                    case 'idle':
+                        this.state = CharacterState.IDLE;
+                        break;
+                    case 'walk':
+                        this.state = CharacterState.WALK;
+                        // 向玩家移动
+                        if (player.x > this.x) {
+                            this.vx = CONFIG.ai.speed;
+                            this.facing = 1;
+                        } else {
+                            this.vx = -CONFIG.ai.speed;
+                            this.facing = -1;
+                        }
+                        break;
+                    case 'jump':
+                        if (this.onGround) {
+                            this.state = CharacterState.JUMP;
+                            this.vy = -CONFIG.ai.jumpPower;
+                            this.onGround = false;
+                        }
+                        break;
+                    case 'crouch':
+                        this.state = CharacterState.CROUCH;
+                        break;
+                    case 'light_punch':
+                        this.state = CharacterState.LIGHT_PUNCH;
+                        this.vx = 0;
+                        this.stateTimer = 0;
+                        break;
+                    case 'heavy_punch':
+                        this.state = CharacterState.HEAVY_PUNCH;
+                        this.vx = 0;
+                        this.stateTimer = 0;
+                        break;
+                    case 'kick':
+                        this.state = CharacterState.KICK;
+                        this.vx = 0;
+                        this.stateTimer = 0;
+                        break;
+                }
+
+                this.updatePhysics(game);
+                this.updateHitboxes();
+                this.updateInvulnerability();
+            }
+
+            decideAction(player) {
+                const distance = Math.abs(player.x - this.x);
+
+                // 简单的距离决策
+                if (distance < 60) { // 近距离
+                    const actions = ['light_punch', 'heavy_punch', 'kick', 'crouch'];
+                    return actions[Math.floor(Math.random() * actions.length)];
+                } else if (distance < 150) { // 中距离
+                    const actions = ['walk', 'jump', 'light_punch'];
+                    return actions[Math.floor(Math.random() * actions.length)];
+                } else { // 远距离
+                    return 'walk'; // 靠近玩家
+                }
+            }
+
+            // 状态更新方法
+            updateIdleState(input) {
+                this.vx = 0;
+            }
+
+            updateWalkState(input) {
+                if (input && input.isKeyDown('KeyA')) {
+                    this.vx = -CONFIG.player.speed;
+                    this.facing = -1;
+                } else if (input && input.isKeyDown('KeyD')) {
+                    this.vx = CONFIG.player.speed;
+                    this.facing = 1;
+                } else {
+                    this.vx = 0;
+                }
+            }
+
+            updateJumpState(input) {
+                if (input && input.isKeyDown('KeyA')) {
+                    this.vx = -CONFIG.player.speed * 0.8;
+                    this.facing = -1;
+                } else if (input && input.isKeyDown('KeyD')) {
+                    this.vx = CONFIG.player.speed * 0.8;
+                    this.facing = 1;
+                } else {
+                    this.vx *= 0.9;
+                }
+            }
+
+            updateCrouchState(input) {
+                this.vx = 0;
+            }
+
+            updateLightPunchState(input, opponent, game) {
+                this.stateTimer++;
+
+                // 每一帧都更新攻击框并检查命中
+                this.createAttackBox(15, 10, 20);
+                this.checkHit(opponent, 5, 8, game);
+
+                if (this.stateTimer >= 15) { // 恢复到 idle
+                    this.state = CharacterState.IDLE;
+                    this.stateTimer = 0;
+                    this.attackBox = null;
+                }
+            }
+
+            updateHeavyPunchState(input, opponent, game) {
+                this.stateTimer++;
+
+                // 每一帧都更新攻击框并检查命中
+                this.createAttackBox(25, 15, 30);
+                this.checkHit(opponent, 12, 20, game);
+
+                if (this.stateTimer >= 25) { // 恢复到 idle
+                    this.state = CharacterState.IDLE;
+                    this.stateTimer = 0;
+                    this.attackBox = null;
+                }
+            }
+
+            updateKickState(input, opponent, game) {
+                this.stateTimer++;
+
+                // 每一帧都更新攻击框并检查命中
+                this.createAttackBox(20, 15, 25);
+                this.checkHit(opponent, 10, 18, game);
+
+                if (this.stateTimer >= 20) { // 恢复到 idle
+                    this.state = CharacterState.IDLE;
+                    this.stateTimer = 0;
+                    this.attackBox = null;
+                }
+            }
+
+            updateSuperState(input, opponent, game) {
+                this.stateTimer++;
+
+                if (this.stateTimer === 10) { // 超级攻击命中帧
+                    // 创建全屏闪光效果
+                    for (let i = 0; i < 50; i++) {
+                        game.particles.push(new Particle(
+                            Math.random() * game.canvas.width,
+                            Math.random() * game.canvas.height,
+                            'gold',
+                            100
+                        ));
+                    }
+
+                    this.createAttackBox(100, 100, 50);
+                    this.checkHit(opponent, 30, 50, game);
+                }
+
+                if (this.stateTimer >= 35) { // 恢复到 idle
+                    this.state = CharacterState.IDLE;
+                    this.stateTimer = 0;
+                    this.attackBox = null;
+                }
+            }
+
+            updateHurtState(input, opponent, game) {
+                this.stateTimer++;
+
+                if (this.stateTimer >= 20) { // 受伤状态结束
+                    this.state = CharacterState.IDLE;
+                    this.stateTimer = 0;
+                    this.isInvulnerable = false;
+                    this.invulnerabilityTimer = 0;
+                }
+            }
+
+            updatePhysics(game) {
+                // 应用重力
+                if (!this.onGround) {
+                    this.vy += CONFIG.player.gravity;
+                }
+
+                // 更新位置
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // 边界检测
+                if (this.x < 0) this.x = 0;
+                if (this.x + this.width > game.canvas.width) {
+                    this.x = game.canvas.width - this.width;
+                }
+
+                // 地面检测
+                const groundY = game.canvas.height - 60;
+                if (this.y >= groundY) {
+                    this.y = groundY;
+                    this.vy = 0;
+                    this.onGround = true;
+                } else {
+                    this.onGround = false;
+                }
+            }
+
+            updateHitboxes() {
+                // 受伤判定框
+                this.hurtBox = {
+                    x: this.x + 5,
+                    y: this.y + 5,
+                    width: this.width - 10,
+                    height: this.height - 10
+                };
+            }
+
+            createAttackBox(width, height, offset) {
+                // 根据角色朝向创建攻击框
+                if (this.facing === 1) { // 面向右侧
+                    this.attackBox = {
+                        x: this.x + this.width,
+                        y: this.y + (this.height - height) / 2,
+                        width: width,
+                        height: height
+                    };
+                } else { // 面向左侧
+                    this.attackBox = {
+                        x: this.x - width,
+                        y: this.y + (this.height - height) / 2,
+                        width: width,
+                        height: height
+                    };
+                }
+            }
+
+            checkHit(opponent, damage, knockback, game) {
+                if (!this.attackBox || opponent.isInvulnerable) return;
+
+                if (this.collision.checkCollision(this.attackBox, opponent.hurtBox)) {
+                    opponent.takeDamage(damage, knockback, this.facing, game);
+                    this.superMeter = Math.min(100, this.superMeter + 10);
+
+                    // 创建击中效果粒子
+                    for (let i = 0; i < 8; i++) {
+                        game.particles.push(new Particle(
+                            opponent.x + opponent.width / 2,
+                            opponent.y + opponent.height / 2,
+                            this.color === 'blue' ? 'cyan' : 'orange',
+                            30
+                        ));
+                    }
+                }
+            }
+
+            takeDamage(damage, knockback, direction, game) {
+                this.health -= damage;
+                this.vx = direction * knockback;
+                this.vy = -5;
+                this.onGround = false;
+                this.state = CharacterState.HURT;
+                this.stateTimer = 0;
+                this.isInvulnerable = true;
+                this.invulnerabilityTimer = 30;
+
+                // 增加超级槽
+                this.superMeter = Math.min(100, this.superMeter + 5);
+
+                // 创建受伤效果粒子
+                for (let i = 0; i < 12; i++) {
+                    game.particles.push(new Particle(
+                        this.x + this.width / 2,
+                        this.y + this.height / 2,
+                        'red',
+                        40
+                    ));
+                }
+            }
+
+            updateInvulnerability() {
+                if (this.isInvulnerable) {
+                    this.invulnerabilityTimer--;
+                    this.flashTimer++;
+
+                    if (this.invulnerabilityTimer <= 0) {
+                        this.isInvulnerable = false;
+                    }
+                }
+            }
+
+            render(ctx) {
+                // 绘制受伤闪烁效果
+                if (this.isInvulnerable && this.flashTimer % 4 < 2) {
+                    return;
+                }
+
+                // 保存上下文
+                ctx.save();
+
+                // 绘制身体
+                const bodyGradient = ctx.createLinearGradient(this.x, this.y, this.x + this.width, this.y + this.height);
+                bodyGradient.addColorStop(0, this.color);
+                bodyGradient.addColorStop(1, this.color === 'blue' ? '#3366ff' : '#ff6666');
+
+                ctx.fillStyle = bodyGradient;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+
+                // 绘制头部
+                const headGradient = ctx.createLinearGradient(this.x + this.width / 4, this.y - 15, this.x + this.width * 3 / 4, this.y - 5);
+                headGradient.addColorStop(0, this.color === 'blue' ? '#66aacc' : '#ff9999');
+                headGradient.addColorStop(1, this.color === 'blue' ? '#4488aa' : '#ff7777');
+
+                ctx.fillStyle = headGradient;
+                ctx.beginPath();
+                ctx.arc(this.x + this.width / 2, this.y - 10, 12, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 绘制眼睛
+                ctx.fillStyle = 'white';
+                ctx.beginPath();
+                ctx.arc(this.x + this.width / 2 - (this.facing === 1 ? 4 : -4), this.y - 12, 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = 'black';
+                ctx.beginPath();
+                ctx.arc(this.x + this.width / 2 - (this.facing === 1 ? 4 : -4), this.y - 12, 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 绘制四肢
+                ctx.fillStyle = bodyGradient;
+
+                // 手臂
+                if (this.state === CharacterState.WALK) {
+                    // 走路时手臂摆动
+                    const armOffset = Math.sin(Date.now() * 0.01) * 5;
+                    ctx.fillRect(this.x - 5 + armOffset, this.y + 10, 8, 15);
+                    ctx.fillRect(this.x + this.width - 3 - armOffset, this.y + 10, 8, 15);
+                } else if (this.state === CharacterState.LIGHT_PUNCH || this.state === CharacterState.HEAVY_PUNCH) {
+                    // 攻击时手臂伸展
+                    const punchOffset = this.facing === 1 ? this.width : -this.width;
+                    ctx.fillRect(this.x + punchOffset, this.y + 10, this.facing === 1 ? 20 : -20, 15);
+                    ctx.fillRect(this.x - 5, this.y + 10, 8, 15);
+                } else {
+                    // 普通状态
+                    ctx.fillRect(this.x - 5, this.y + 10, 8, 15);
+                    ctx.fillRect(this.x + this.width - 3, this.y + 10, 8, 15);
+                }
+
+                // 腿
+                ctx.fillRect(this.x + 5, this.y + this.height, 10, 20);
+                ctx.fillRect(this.x + this.width - 15, this.y + this.height, 10, 20);
+
+                // 绘制攻击框（调试用）
+                // if (this.attackBox) {
+                //     ctx.strokeStyle = 'yellow';
+                //     ctx.lineWidth = 2;
+                //     ctx.strokeRect(this.attackBox.x, this.attackBox.y, this.attackBox.width, this.attackBox.height);
+                // }
+
+                // 恢复上下文
+                ctx.restore();
+            }
+        }
+
+        // 输入处理类
+        class InputHandler {
+            constructor() {
+                this.keys = {};
+                this.pressedKeys = {};
+
+                document.addEventListener('keydown', (e) => {
+                    if (!this.keys[e.code]) {
+                        this.pressedKeys[e.code] = true;
+                    }
+                    this.keys[e.code] = true;
+                });
+
+                document.addEventListener('keyup', (e) => {
+                    this.keys[e.code] = false;
+                    this.pressedKeys[e.code] = false;
+                });
+            }
+
+            isKeyDown(code) {
+                return this.keys[code] || false;
+            }
+
+            isKeyPressed(code) {
+                const pressed = this.pressedKeys[code] || false;
+                this.pressedKeys[code] = false;
+                return pressed;
+            }
+        }
+
+        // 碰撞检测类
+        class CollisionHandler {
+            checkCollision(rect1, rect2) {
+                return rect1.x < rect2.x + rect2.width &&
+                       rect1.x + rect1.width > rect2.x &&
+                       rect1.y < rect2.y + rect2.height &&
+                       rect1.y + rect1.height > rect2.y;
+            }
+        }
+
+        // 粒子效果类
+        class Particle {
+            constructor(x, y, color, life) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.life = life;
+                this.maxLife = life;
+                this.vx = (Math.random() - 0.5) * 8;
+                this.vy = (Math.random() - 0.5) * 8;
+                this.size = Math.random() * 5 + 2;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vx *= 0.95;
+                this.vy *= 0.95;
+                this.life--;
+            }
+
+            render(ctx) {
+                const alpha = this.life / this.maxLife;
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // 启动游戏
+        const game = new Game();
+    </script>
+</body>
+</html>
